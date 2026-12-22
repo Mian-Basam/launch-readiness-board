@@ -1,19 +1,19 @@
 <div align="center">
 
-# Launch Readiness Board
+# Launch Readiness Board: React 19 Kanban & Scrum Sprint Board
 
-### Jira-style agile sprint board with offline-first sync and optimistic updates
+### Open-source, Jira-style agile board with offline-first sync, drag and drop and optimistic updates
 
 ![React](https://img.shields.io/badge/React-19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
 ![Vite](https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white)
 ![TanStack Query](https://img.shields.io/badge/TanStack_Query-5-FF4154?style=for-the-badge&logo=reactquery&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-45_passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-50_passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)
 
 <p>A Jira-style <b>Kanban and Scrum sprint board</b> built with <b>React 19, Vite 7 and TanStack Query 5</b>. It has drag-and-drop issues, swimlanes, WIP limits, optimistic updates with rollback, and an <b>offline-first sync queue</b>. Use it as an open-source project-management UI and as a reference for modern React architecture.</p>
 
-[**Features**](#features) &nbsp;•&nbsp; [**Quick Start**](#quick-start) &nbsp;•&nbsp; [**Architecture**](#architecture-how-a-change-flows) &nbsp;•&nbsp; [**Tech Stack**](#libraries-and-tech-stack) &nbsp;•&nbsp; [**Structure**](#project-structure) &nbsp;•&nbsp; [**Testing**](#testing)
+[**Features**](#features) &nbsp;•&nbsp; [**Quick Start**](#quick-start) &nbsp;•&nbsp; [**Diagrams**](#architecture-how-a-change-flows) &nbsp;•&nbsp; [**Tech Stack**](#libraries-and-tech-stack) &nbsp;•&nbsp; [**Structure**](#project-structure) &nbsp;•&nbsp; [**Testing**](#testing)
 
-<img src="docs/screenshots/board-dark.png" alt="Launch Readiness Board in dark mode" width="92%" />
+<img src="docs/screenshots/board-dark.png" alt="React 19 Kanban sprint board in dark mode with To Do, In Progress, In Review and Done columns" width="92%" />
 
 </div>
 
@@ -30,6 +30,13 @@
 - [Libraries and tech stack](#libraries-and-tech-stack)
 - [Project structure](#project-structure)
 - [Architecture: how a change flows](#architecture-how-a-change-flows)
+  - [System architecture](#system-architecture)
+  - [Issue workflow](#issue-workflow)
+  - [Change flow](#change-flow)
+  - [Offline sync sequence](#offline-sync-sequence)
+  - [Sync queue states](#sync-queue-states)
+  - [Component tree](#component-tree)
+  - [Data model](#data-model)
 - [Testing](#testing)
 - [Accessibility](#accessibility)
 - [FAQ](#faq)
@@ -95,6 +102,25 @@ points, release, team, labels, description, acceptance criteria and comments.
 
 ![Sortable issue table listing type, key, summary, status, assignee, priority, points and last updated](docs/screenshots/list-view.png)
 
+### Offline mode with pending changes
+
+Changes made without a connection are kept in a queue. Affected cards get a clock marker, and the
+top bar shows how many changes are waiting.
+
+![Offline-first React Kanban board showing the offline banner, queued action count and pending sync markers on cards](docs/screenshots/offline-sync.png)
+
+### Create issue dialog
+
+![Create issue dialog with type, priority, summary, description, assignee, story points, release, team and labels](docs/screenshots/create-issue.png)
+
+### Team activity drawer
+
+![Team activity drawer showing who is online and a timeline of recent sprint board changes](docs/screenshots/activity-drawer.png)
+
+### Mobile layout
+
+<img src="docs/screenshots/mobile-board.png" alt="Responsive Kanban sprint board on a mobile phone screen" width="320" />
+
 ---
 
 ## Features
@@ -109,7 +135,7 @@ points, release, team, labels, description, acceptance criteria and comments.
 ### Board and workflow
 - **Four columns:** To Do → In Progress → In Review → Done.
 - **WIP limits:** a column header turns red when the column has too many issues.
-- **Drag and drop** between columns. From the keyboard, focus a card and press **Alt+← / Alt+→**.
+- **Drag and drop** between columns. From the keyboard, focus a card and press **Alt+← / Alt+→**. Focus stays on the card, so you can keep moving it.
 - **Swimlanes:** group by assignee, priority or release. Lanes can be collapsed and show their story-point totals.
 - **Inline create:** use "+ Create issue" at the bottom of any column. A full **Create issue** dialog is also available.
 - **Quick filters:** text search, assignee avatars (including Unassigned), "Only my issues", type and label.
@@ -119,7 +145,7 @@ points, release, team, labels, description, acceptance criteria and comments.
 ### Reliability and UX
 - **Optimistic updates with automatic rollback.** Summary edits fail 20% of the time on purpose, so you can watch the rollback.
 - **Offline-first sync queue.** It's stored in `localStorage`, pending issues are marked, and the queue replays in order with exponential backoff (1 s → 30 s).
-- **Live sync status:** chips show Online / Offline and Syncing / Synced.
+- **Live sync status:** chips show Online / Offline and how many changes are still queued.
 - **Team activity drawer:** shows team presence and an infinite-scroll activity feed. It is code-split and lazy-loaded.
 - **Theme:** dark and light, following the system until you pick one, with no flash of the wrong theme on load.
 - **Direction:** LTR and RTL layouts.
@@ -277,24 +303,219 @@ launch-readiness-board/
 
 ## Architecture: how a change flows
 
+These diagrams cover the whole app, from the big picture down to the data model.
+
+### System architecture
+
+Everything runs in the browser. The mock server is the only part you replace to use a real backend.
+
+```mermaid
+flowchart TB
+    User([User])
+    subgraph Browser["Browser: React 19 app"]
+        UI["Board, list, filters and dialogs"]
+        Hooks["useTaskActions / useTasksQuery"]
+        Cache[("TanStack Query cache")]
+        Sync["SyncProvider"]
+        Queue[("Offline queue<br/>localStorage")]
+        API["tasksApi.js"]
+        subgraph Mock["Replaceable mock backend"]
+            Server["tasks.server.js<br/>latency and random failures"]
+            DB[("Mock DB<br/>localStorage")]
+        end
+    end
+    User --> UI
+    UI --> Hooks
+    Hooks -->|online| API
+    Hooks -->|offline or still syncing| Sync
+    Hooks <--> Cache
+    Sync <--> Queue
+    Sync -->|replay in order| API
+    API --> Server
+    Server <--> DB
+    Cache -->|re-render| UI
+    Queue -.->|pending changes overlay| UI
 ```
- UI action ──► useTaskActions().update(id, patch)
-                   │
-        online? ───┼──────────────────────────────┐
-           yes     │                              │ no
-                   ▼                              ▼
-   onMutate: applyJob() to the cache    SyncProvider.enqueue(job)
-   (UI updates instantly)               → saved to localStorage
-                   │                    → BoardPage shows server data
-                   ▼                      + applyPendingJobs(queue)
-        API call (mock server)            ("Pending sync" marker)
-          │               │                       │
-       success          error                     ▼ back online
-          │               │              flushQueue() replays in order,
-          ▼               ▼              exponential backoff on failure
-  invalidate tasks   roll back cache                │
-  + activity         + error toast                  ▼
-                                          invalidate → fresh server data
+
+### Issue workflow
+
+The usual path through the sprint. Dragging a card or changing its status in the issue dialog can
+also jump straight to any column.
+
+```mermaid
+stateDiagram-v2
+    state "To Do" as todo
+    state "In Progress (max 3)" as inprogress
+    state "In Review (max 2)" as review
+    state "Done" as done
+    [*] --> todo: Create issue
+    todo --> inprogress: Start work
+    inprogress --> review: Ready for review
+    review --> done: Approved
+    review --> inprogress: Changes requested
+    inprogress --> todo: Put back
+    done --> review: Reopen
+    done --> [*]
+```
+
+WIP limits are a warning, not a block: the column header turns red when a limit is exceeded.
+
+### Change flow
+
+What happens when you edit, move, comment on or delete an issue.
+
+```mermaid
+flowchart TD
+    A["User changes an issue"] --> B{"Online and<br/>queue empty?"}
+    B -->|Yes| C["Update the cache right away"]
+    C --> D["Call the API"]
+    D --> E{"Accepted?"}
+    E -->|Yes| F["Refetch issues and activity"]
+    E -->|No| G["Roll back and show an error toast"]
+    G --> F
+    B -->|No| H["Add to the offline queue"]
+    H --> I["Show the card as Pending sync"]
+    I --> J{"Online?"}
+    J -->|"No, wait"| J
+    J -->|Yes| K["Replay the oldest change"]
+    K --> L{"Succeeded?"}
+    L -->|"No, back off 1 s to 30 s"| J
+    L -->|Yes| M{"More queued?"}
+    M -->|Yes| K
+    M -->|No| F
+```
+
+### Offline sync sequence
+
+Changes made while the queue is still replaying go to the back of it, so an older offline edit never
+overwrites a newer one.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Board
+    participant Sync as SyncProvider
+    participant Store as localStorage
+    participant API as Mock API
+    Note over User,API: Connection lost
+    User->>Board: Move LR-101 to In Progress
+    Board->>Sync: enqueueJob(update)
+    Sync->>Store: Save queue
+    Sync-->>Board: Show Pending sync
+    Note over User,API: Connection restored
+    loop Each queued job, oldest first
+        Sync->>API: runJob(job)
+        alt Success
+            API-->>Sync: ok
+        else Failure
+            API-->>Sync: error
+            Sync->>Sync: Stop, then retry with backoff
+        end
+    end
+    Sync->>Board: Apply finished jobs to the cache
+    Sync->>Store: Remove finished jobs
+    Board->>API: Refetch issues and activity
+    API-->>Board: Fresh data
+```
+
+### Sync queue states
+
+```mermaid
+stateDiagram-v2
+    state "Online, all synced" as synced
+    state "Offline, changes queued" as queued
+    state "Offline, nothing queued" as offline
+    state "Replaying queue" as replaying
+    state "Waiting to retry" as backoff
+    [*] --> synced
+    synced --> offline: Connection lost
+    offline --> synced: Reconnected
+    offline --> queued: Change made
+    queued --> replaying: Reconnected
+    replaying --> synced: Queue empty
+    replaying --> backoff: Job failed
+    backoff --> replaying: Delay over
+    backoff --> queued: Connection lost
+```
+
+### Component tree
+
+```mermaid
+flowchart TD
+    App --> Providers["AppProviders<br/>Query, I18n, Theme, Toast, Sync"]
+    Providers --> Shell["AppShell"]
+    Shell --> Status["SyncStatus"]
+    Shell --> Controls["ControlsBar"]
+    Shell --> Routes["AppRoutes"]
+    Routes --> Page["BoardPage"]
+    Page --> Header["BoardHeader"]
+    Page --> Filters["TaskFilters"]
+    Page --> Board["TaskBoard"]
+    Page --> List["TaskList"]
+    Page --> Details["TaskDetails"]
+    Page --> Composer["TaskComposer"]
+    Page --> Drawer["Activity drawer"]
+    Header --> Stack["PresenceStack"]
+    Board --> Card["IssueCard"]
+    Board --> Inline["InlineCreate"]
+    Drawer --> Presence["PresenceBar"]
+    Drawer --> Activity["ActivityPanel (lazy)"]
+```
+
+### Data model
+
+```mermaid
+erDiagram
+    PERSON |o--o{ ISSUE : "is assigned"
+    PERSON ||--o{ ISSUE : reports
+    PERSON ||--o{ COMMENT : writes
+    ISSUE ||--o{ COMMENT : has
+    ISSUE ||--o{ OFFLINE_JOB : "has pending"
+    PERSON {
+        string id PK
+        string name
+        string role
+    }
+    ISSUE {
+        string id PK "LR-101"
+        string type "story, task, bug"
+        string status "todo, inprogress, review, done"
+        string priority "highest, high, medium, low"
+        string title
+        string assigneeId FK "optional"
+        string reporterId FK
+        number points "optional"
+        string release
+        string team
+        string[] labels
+        string description
+        string acceptance
+        number createdAt
+        number updatedAt
+    }
+    COMMENT {
+        string id PK
+        string authorId FK
+        string text
+        number ts
+    }
+    OFFLINE_JOB {
+        string id PK
+        string type "update, comment, delete"
+        object payload "issue id and change"
+    }
+    SPRINT {
+        string name
+        string release
+        string goal
+        number start
+        number end
+    }
+    ACTIVITY {
+        string id PK
+        string text
+        number ts
+    }
 ```
 
 ---
@@ -305,7 +526,7 @@ launch-readiness-board/
 npm test          # or: ./start.sh check
 ```
 
-There are **45 tests** across 5 files:
+There are **50 tests** across 5 files:
 
 | Test file | What it covers |
 |---|---|
@@ -313,7 +534,7 @@ There are **45 tests** across 5 files:
 | `offlineQueue.test.js` | Saving the queue, ordered replay and stopping at the first failure. |
 | `tasks.server.test.js` | Mock API validation, whitelisting and activity log text. |
 | `i18n.test.js` | Translation lookup and `{variable}` interpolation. |
-| `BoardPage.test.jsx` | Full-app integration tests: load the board, move with the keyboard, create inline and from the dialog, edit and comment, open a deep link, delete, quick filters, swimlanes, list sorting, offline queue → sync, and the `C` shortcut. |
+| `BoardPage.test.jsx` | Full-app integration tests: load the board, move with the keyboard, create inline and from the dialog, edit and comment, open a deep link, delete, quick filters, swimlanes, list sorting, offline queue → sync, edit ordering after reconnecting, theme preference, and the `C` shortcut. |
 
 ---
 
@@ -330,12 +551,25 @@ There are **45 tests** across 5 files:
 
 ## FAQ
 
+**What is Launch Readiness Board?**
+A free Kanban and Scrum sprint board that runs entirely in the browser. It's built with React 19, Vite
+and TanStack Query, and works as a demo, a learning reference or a starting point for your own
+Jira-style issue tracker.
+
+**How does offline sync work in this React app?**
+Changes are saved to a queue in `localStorage` and replayed in order when the connection returns. See
+the [offline sync sequence](#offline-sync-sequence).
+
+**How are optimistic updates rolled back?**
+TanStack Query's `onMutate` saves the current issues before applying a change. If the API rejects it,
+`onError` restores them and shows a toast. See the [change flow](#change-flow).
+
 **Does it need a backend?**
 No. The mock server runs in the browser and saves to `localStorage`. To use a real API, replace the
 functions in `src/server/tasks.server.js` with `fetch` calls that return the same shapes.
 
 **How do I reset the data?**
-Click the ↺ button in the sprint header, or clear the site's `localStorage`.
+Click the ↺ button in the sprint header (it needs a connection and no unsynced changes), or clear the site's `localStorage`.
 
 **Why do some summary edits fail?**
 On purpose. The mock server rejects 20% of summary edits so you can see the optimistic rollback and
