@@ -10,6 +10,7 @@ import {
   backoffDelay,
 } from "../../shared/lib/offlineQueue.js";
 import { runJob } from "../../features/tasks/services/tasksApi.js";
+import { applyJob } from "../../features/tasks/selectors/tasksSelectors.js";
 
 /**
  * Owns online/offline state and the offline job queue.
@@ -51,7 +52,11 @@ export function SyncProvider({ children }) {
       flushing.current = false;
 
       const remainingIds = new Set(remaining.map((j) => j.id));
-      const doneIds = new Set(queue.filter((j) => !remainingIds.has(j.id)).map((j) => j.id));
+      const done = queue.filter((j) => !remainingIds.has(j.id));
+      const doneIds = new Set(done.map((j) => j.id));
+      // Move finished jobs from the queue overlay into the cache in one step, so cards
+      // don't jump back to their old state until the refetch lands.
+      qc.setQueryData(["tasks"], (old) => old && done.reduce(applyJob, old));
       setQueue((q) => q.filter((j) => !doneIds.has(j.id)));
 
       if (error) {

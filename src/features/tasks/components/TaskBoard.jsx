@@ -57,6 +57,23 @@ export function TaskBoard({
   const personFor = (id) => people.find((p) => p.id === id) ?? null;
   const grouped = groupBy !== "none";
 
+  // A moved card remounts in its new column and loses focus. Give it back, so
+  // Alt+Arrow can be pressed repeatedly.
+  const boardRef = React.useRef(null);
+  const movedRef = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const moved = movedRef.current;
+    if (!moved || !tasks.some((x) => x.id === moved.id && x.status === moved.status)) return;
+    movedRef.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    boardRef.current?.querySelector(`[data-issue-id="${moved.id}"]`)?.focus();
+  }, [tasks]);
+
+  function moveCard(id, status) {
+    movedRef.current = { id, status };
+    onUpdate(id, { status });
+  }
+
   function toggleLane(key) {
     setCollapsed((s) => {
       const next = new Set(s);
@@ -95,7 +112,7 @@ export function TaskBoard({
   }
 
   return (
-    <div className="board" style={{ "--cols": STATUSES.length }}>
+    <div ref={boardRef} className="board" style={{ "--cols": STATUSES.length }}>
       <div className="boardHead">
         {STATUSES.map((status) => {
           const limit = WIP_LIMITS[status];
@@ -120,7 +137,7 @@ export function TaskBoard({
       {lanes.map((lane) => {
         const isCollapsed = collapsed.has(lane.key);
         const byStatus = groupByStatus(rankSort(lane.tasks));
-        const laneName = lane.person?.name ?? (lane.priority ? t(lane.priority) : lane.title) ?? t("unassigned");
+        const laneName = lane.person?.name ?? (lane.priority ? t(lane.priority) : lane.title) ?? t(groupBy === "release" ? "noRelease" : "unassigned");
         return (
           <div key={lane.key} className="lane">
             {grouped ? (
@@ -158,7 +175,7 @@ export function TaskBoard({
                           assignee={personFor(task.assigneeId)}
                           selected={task.id === selectedId}
                           onOpen={onOpen}
-                          onMove={(id, to) => onUpdate(id, { status: to })}
+                          onMove={moveCard}
                         />
                       ))}
                       {cards.length === 0 && !grouped ? (

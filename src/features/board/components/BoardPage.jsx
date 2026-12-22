@@ -174,6 +174,7 @@ export function BoardPage() {
         onCreate={() => setComposerOpen(true)}
         onOpenActivity={() => setActivityOpen(true)}
         onResetDemo={onResetDemo}
+        canReset={actions.canReset}
       />
 
       {!actions.isOnline ? (

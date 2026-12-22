@@ -145,6 +145,7 @@ export const dict = {
     dirToggle: "Switch text direction",
     rtl: "Direction",
     resetDemo: "Reset demo data",
+    resetOffline: "Resetting needs a connection and no unsynced changes.",
     confirmReset: "Reset all issues and activity to the demo data?",
     resetDone: "Demo data restored",
     failed: "Something went wrong in this panel.",

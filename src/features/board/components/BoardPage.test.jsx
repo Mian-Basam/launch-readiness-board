@@ -1,10 +1,11 @@
 import React from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, within, waitFor, act } from "@testing-library/react";
+import { render, screen, within, waitFor, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import App from "../../../App.jsx";
-import { resetDb } from "../../../mocks/db.js";
+import { db, resetDb } from "../../../mocks/db.js";
 
 function renderApp(path = "/board") {
   return render(
@@ -21,6 +22,7 @@ const dialog = () => screen.getByRole("dialog");
 
 beforeEach(() => {
   resetDb();
+  onlineManager.setOnline(true); // global state: undo tests that went offline
   vi.spyOn(Math, "random").mockReturnValue(0.99); // no simulated server failures
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
@@ -202,5 +204,69 @@ describe("Board", () => {
     await waitForBoard();
     await user.keyboard("c");
     expect(screen.getByRole("dialog", { name: "Create issue" })).toBeInTheDocument();
+  });
+
+  it("keeps focus on a card moved with the keyboard, so it can be moved again", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await waitForBoard();
+
+    card("Draft and approve").focus();
+    await user.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    await waitFor(() => expect(within(column("In Progress")).getByRole("button", { name: /Draft and approve/ })).toHaveFocus());
+    await user.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    await waitFor(() => expect(within(column("In Review")).getByRole("button", { name: /Draft and approve/ })).toHaveFocus());
+  });
+
+  it("doesn't queue a change when a field is left without editing it", async () => {
+    const user = userEvent.setup();
+    renderApp("/board?issue=LR-101");
+    await screen.findByRole("dialog");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event("offline")));
+
+    await user.click(within(dialog()).getByRole("textbox", { name: "Labels" }));
+    await user.tab();
+    expect(screen.queryByText(/Queued offline actions/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset demo data", hidden: true })).toBeDisabled();
+  });
+
+  it("restores the summary when it is cleared", async () => {
+    const user = userEvent.setup();
+    renderApp("/board?issue=LR-101");
+    const summary = within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Summary" });
+    await user.clear(summary);
+    await user.keyboard("{Enter}");
+    expect(summary).toHaveValue("Draft and approve release notes for Release 2.7");
+  });
+
+  it("doesn't let a queued offline edit overwrite a newer one made after reconnecting", async () => {
+    const user = userEvent.setup();
+    renderApp("/board?issue=LR-101");
+    await screen.findByRole("dialog");
+    const priority = () => within(dialog()).getByRole("combobox", { name: "Priority" });
+
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event("offline")));
+    await user.selectOptions(within(dialog()).getByRole("combobox", { name: "Status" }), "review");
+    await user.selectOptions(priority(), "highest");
+
+    onLine.mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event("online")));
+    fireEvent.change(priority(), { target: { value: "low" } });
+
+    expect(await screen.findByText("All changes synced")).toBeInTheDocument();
+    await waitFor(() => expect(db.tasks.find((x) => x.id === "LR-101").priority).toBe("low"));
+    expect(priority()).toHaveValue("low");
+  });
+
+  it("doesn't save a theme until the user picks one", async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem("theme");
+    renderApp();
+    await waitForBoard();
+    expect(localStorage.getItem("theme")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Switch to light theme" }));
+    expect(localStorage.getItem("theme")).toBe("light");
   });
 });

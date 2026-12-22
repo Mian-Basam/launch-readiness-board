@@ -64,10 +64,12 @@ function useOptimisticTaskMutation(type, mutationFn, { errorKey, successKey }) {
 /**
  * All issue actions for the board. While online they hit the API optimistically;
  * while offline they're queued (and shown via applyPendingJobs) until reconnect.
+ * Changes made while the queue is still replaying join the back of it, so an older
+ * queued edit can never overwrite a newer one.
  */
 export function useTaskActions() {
   const qc = useQueryClient();
-  const { isOnline, enqueueJob } = useSync();
+  const { isOnline, queue, enqueueJob } = useSync();
   const { notify } = useToast();
   const { t } = useI18n();
   const invalidate = useInvalidateBoard();
@@ -98,11 +100,11 @@ export function useTaskActions() {
   });
 
   function run(type, mutation, payload) {
-    if (isOnline) {
+    if (isOnline && queue.length === 0) {
       mutation.mutate(payload);
     } else {
       enqueueJob(type, payload);
-      notify(t("savedOffline"), "info");
+      if (!isOnline) notify(t("savedOffline"), "info");
     }
   }
 
@@ -124,5 +126,6 @@ export function useTaskActions() {
     resetDemo: () => resetM.mutate(),
     isCreating: createM.isPending,
     isOnline,
+    canReset: isOnline && queue.length === 0,
   };
 }

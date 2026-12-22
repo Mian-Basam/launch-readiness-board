@@ -8,7 +8,7 @@ import { groupByStatus, sumPoints } from "../../tasks/selectors/tasksSelectors.j
 const DAY = 86400000;
 const fmtDate = (ts, lang) => new Intl.DateTimeFormat(lang, { month: "short", day: "numeric" }).format(ts);
 
-export function BoardHeader({ sprint, tasks, onCreate, onOpenActivity, onResetDemo }) {
+export function BoardHeader({ sprint, tasks, onCreate, onOpenActivity, onResetDemo, canReset }) {
   const { t, lang } = useI18n();
   const [now] = React.useState(() => Date.now());
   const g = groupByStatus(tasks);
@@ -48,7 +48,14 @@ export function BoardHeader({ sprint, tasks, onCreate, onOpenActivity, onResetDe
             </span>
           ) : null}
           <PresenceStack />
-          <button type="button" className="iconBtn" onClick={onResetDemo} aria-label={t("resetDemo")} title={t("resetDemo")}>
+          <button
+            type="button"
+            className="iconBtn"
+            onClick={onResetDemo}
+            disabled={!canReset}
+            aria-label={t("resetDemo")}
+            title={t(canReset ? "resetDemo" : "resetOffline")}
+          >
             <Icon name="reset" />
           </button>
           <Button variant="ghost" onClick={onOpenActivity}>

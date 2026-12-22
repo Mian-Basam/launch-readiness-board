@@ -83,7 +83,7 @@ export function TaskList({ tasks, people, selectedId, onOpen }) {
                   </span>
                 </td>
                 <td className="colNum">{task.points ?? "–"}</td>
-                <td className="muted">{task.updatedAt ? relativeTime(task.updatedAt, now, lang) : "–"}</td>
+                <td className="muted">{task.updatedAt ? relativeTime(task.updatedAt, Math.max(now, task.updatedAt), lang) : "–"}</td>
               </tr>
             );
           })}

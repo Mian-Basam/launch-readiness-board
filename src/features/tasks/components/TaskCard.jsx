@@ -43,6 +43,7 @@ export function IssueCard({ task, assignee, selected, onOpen, onMove }) {
       <button
         type="button"
         className="issueCardBtn"
+        data-issue-id={task.id}
         onClick={() => onOpen(task.id)}
         onKeyDown={onKeyDown}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"

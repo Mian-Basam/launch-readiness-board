@@ -10,12 +10,25 @@ function systemTheme() {
   }
 }
 
+function subscribeSystemTheme(onChange) {
+  const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+  mq?.addEventListener("change", onChange);
+  return () => mq?.removeEventListener("change", onChange);
+}
+
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = React.useState(() => readPref("theme", systemTheme(), ["dark", "light"]));
+  // Follow the system theme until the user picks one; only a pick is saved.
+  const [picked, setPicked] = React.useState(() => readPref("theme", null, ["dark", "light"]));
+  const system = React.useSyncExternalStore(subscribeSystemTheme, systemTheme);
+  const theme = picked ?? system;
+
+  const setTheme = React.useCallback((next) => {
+    setPicked(next);
+    writePref("theme", next);
+  }, []);
   const [dir, setDir] = React.useState(() => readPref("dir", "ltr", ["ltr", "rtl"]));
 
   React.useEffect(() => {
-    writePref("theme", theme);
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
@@ -24,7 +37,7 @@ export function ThemeProvider({ children }) {
     document.documentElement.dir = dir;
   }, [dir]);
 
-  const value = React.useMemo(() => ({ theme, setTheme, dir, setDir }), [theme, dir]);
+  const value = React.useMemo(() => ({ theme, setTheme, dir, setDir }), [theme, setTheme, dir]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

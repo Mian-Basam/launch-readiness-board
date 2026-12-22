@@ -12,8 +12,12 @@ import { relativeTime } from "../../../shared/lib/visual.js";
 function BlurInput({ value, onSave, className = "input", parse = (v) => v, ...props }) {
   const [draft, setDraft] = React.useState(value ?? "");
   const commit = () => {
+    const saved = String(value ?? "");
+    if (String(draft) === saved) return;
     const next = parse(draft);
-    if (JSON.stringify(next) !== JSON.stringify(value ?? (typeof next === "string" ? "" : null))) onSave(next);
+    // Same value once parsed (e.g. a cleared summary): show the saved text again.
+    if (JSON.stringify(next) === JSON.stringify(parse(saved))) setDraft(value ?? "");
+    else onSave(next);
   };
   return (
     <input

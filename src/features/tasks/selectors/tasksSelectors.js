@@ -39,7 +39,12 @@ export function applyJob(tasks, job) {
     case "update":
       return patchOne((t) => ({ ...t, ...payload.patch }));
     case "comment":
-      return patchOne((t) => ({ ...t, comments: [...(t.comments || []), payload.comment] }));
+      // Skip comments that are already there: a refetch can land while the queue is still replaying.
+      return patchOne((t) =>
+        t.comments?.some((c) => c.id === payload.comment.id)
+          ? t
+          : { ...t, comments: [...(t.comments || []), payload.comment] }
+      );
     case "delete":
       return tasks.filter((t) => t.id !== payload.id);
     // Job types written by older versions of the app.
